@@ -1,0 +1,25 @@
+{
+  "name": "@derthorsten/luajs",
+  "version": "0.1.0",
+  "description": "Lua in the browser with a two-way Lua <-> JavaScript bridge (emscripten-forge)",
+  "type": "module",
+  "main": "dist/index.js",
+  "exports": {
+    ".": "./dist/index.js",
+    "./luajs.js": "./dist/luajs.js",
+    "./luajs.mt.js": "./dist/luajs.mt.js",
+    "./luajs.wasm": "./dist/luajs.wasm",
+    "./luajs.mt.wasm": "./dist/luajs.mt.wasm"
+  },
+  "files": [
+    "dist/index.js",
+    "dist/luajs.js",
+    "dist/luajs.wasm",
+    "dist/luajs.mt.js",
+    "dist/luajs.mt.wasm"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/DerThorsten/luajs.git"
+  }
+}

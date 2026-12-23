@@ -1,0 +1,46 @@
+name: build, test, pages
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: prefix-dev/setup-pixi@v0.8.8
+      - run: pixi run build
+      - run: pixi run playwright install --with-deps chromium
+      - run: pixi run test
+      - run: pixi run npm-pack
+      # the site: the demo in demo/ (it loads ../dist/), a redirect at the root
+      - run: |
+          mkdir -p site
+          cp -r demo dist site/
+          echo '<!doctype html><meta http-equiv="refresh" content="0; url=demo/"><a href="demo/">luajs demo</a>' > site/index.html
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

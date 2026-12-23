@@ -1,0 +1,61 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>luajs tests</title>
+<pre id="log"></pre>
+<script type="module">
+// test.html?topic=<file in topics/>&threads=0|1
+// Every test of the topic gets a runtime of its own; the results end up in
+// window.results (tests/run.py reads them).
+import createLuaJs from '../dist/index.js';
+
+const params = new URLSearchParams(location.search);
+const threads = params.get('threads') === '1';
+const results = [];
+
+const t = {
+  threads,
+  createLuaJs,
+  ok(condition, message = 'assertion failed') {
+    if (!condition) throw new Error(message);
+  },
+  eq(actual, expected, message = '') {
+    // (keys sorted: a Lua table has no key order)
+    const sorted = (k, v) => (v && typeof v === 'object' && !Array.isArray(v)
+      ? Object.fromEntries(Object.entries(v).sort(([x], [y]) => (x < y ? -1 : 1))) : v);
+    const a = JSON.stringify(actual, sorted), e = JSON.stringify(expected, sorted);
+    if (a !== e) throw new Error(`${message} expected ${e}, got ${a}`);
+  },
+  async throws(f, pattern) {
+    try {
+      await f();
+    } catch (error) {
+      if (pattern && !pattern.test(String(error?.message ?? error))) {
+        throw new Error(`error ${String(error?.message ?? error)} does not match ${pattern}`);
+      }
+      return error;
+    }
+    throw new Error('nothing was thrown');
+  },
+};
+
+try {
+  const { default: tests } = await import(`./topics/${params.get('topic')}.js`);
+  for (const [name, test] of Object.entries(tests)) {
+    t.printed = [];
+    let lua;
+    try {
+      lua = await createLuaJs({ threads, print: (line) => t.printed.push(line) });
+      await test(lua, t);
+      results.push({ name, ok: true });
+    } catch (error) {
+      results.push({ name, ok: false, error: String(error?.stack ?? error) + (error?.traceback ?? '') });
+    }
+    lua?.close();
+  }
+} catch (error) {
+  results.push({ name: 'load', ok: false, error: String(error?.stack ?? error) });
+}
+document.getElementById('log').textContent = results
+  .map((r) => `${r.ok ? 'ok  ' : 'FAIL'} ${r.name}${r.ok ? '' : '\n' + r.error}`).join('\n');
+window.results = results;
+</script>

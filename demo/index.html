@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>luajs: Lua on a canvas</title>
+<style>
+  :root {
+    --bg: #1e1e1e; --panel: #252526; --border: #3c3c3c; --text: #d4d4d4; --dim: #858585;
+    --accent: #0e639c; --error: #f48771;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg); color: var(--text);
+    font: 14px/1.4 -apple-system, "Segoe UI", sans-serif;
+    display: grid; grid-template-rows: auto 1fr 11rem auto; grid-template-columns: 1fr auto;
+    grid-template-areas: "bar bar" "editor canvas" "output output" "status status";
+  }
+  header { grid-area: bar; display: flex; gap: .5rem; align-items: center; padding: .5rem .75rem;
+    background: var(--panel); border-bottom: 1px solid var(--border); }
+  header h1 { font-size: 1rem; margin: 0 1rem 0 0; font-weight: 600; }
+  button, select { font: inherit; color: var(--text); background: #3a3d41; border: 1px solid var(--border);
+    border-radius: 3px; padding: .25rem .75rem; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: .5; cursor: default; }
+  #editor { grid-area: editor; min-width: 0; min-height: 0; overflow: auto; border-right: 1px solid var(--border); }
+  #editor .cm-editor { height: 100%; }
+  #editor textarea { width: 100%; height: 100%; border: 0; outline: 0; resize: none; padding: .75rem;
+    background: var(--bg); color: var(--text); font: 13px/1.5 Menlo, Consolas, monospace; tab-size: 2; }
+  #stage { grid-area: canvas; padding: .75rem; background: #181818; display: flex; align-items: flex-start; }
+  canvas { background: #000; border: 1px solid var(--border); max-width: 100%; }
+  #output { grid-area: output; margin: 0; padding: .5rem .75rem; overflow: auto; background: var(--panel);
+    border-top: 1px solid var(--border); font: 12px/1.5 Menlo, Consolas, monospace; white-space: pre-wrap; }
+  #output .error { color: var(--error); }
+  #output .traceback { color: var(--dim); }
+  footer { grid-area: status; padding: .2rem .75rem; background: #007acc; color: #fff; font-size: 12px;
+    display: flex; gap: 1.5rem; }
+  footer a { color: #fff; }
+  footer[data-state="error"] { background: #a1260d; }
+  footer[data-state="loading"] { background: #68217a; }
+</style>
+</head>
+<body>
+<header>
+  <h1>luajs</h1>
+  <select id="examples" title="Examples"></select>
+  <button id="run" class="primary" title="Ctrl/Cmd+Enter" disabled>Run</button>
+  <button id="stop" disabled>Stop / Reset</button>
+</header>
+<div id="editor"></div>
+<div id="stage"><canvas id="canvas" width="480" height="360"></canvas></div>
+<pre id="output"></pre>
+<footer id="status" data-state="loading"><span id="state">loading</span><span id="mode"></span></footer>
+
+<script type="module">
+// Where the runtime comes from: the local build, or a CDN URL of the npm
+// package (.../dist/index.js).
+const RUNTIME_URL = '../dist/index.js';
+// ?threads=1: the threads build. It needs a cross-origin isolated page (COOP /
+// COEP headers; `pixi run serve` sends them, GitHub Pages cannot). Without
+// them the page says so and uses the plain build.
+const WANT_THREADS = new URLSearchParams(location.search).get('threads') === '1';
+
+const EXAMPLES = {
+  'Static drawing': `-- js.global is the JavaScript global object
+local canvas = js.global.document:getElementById("canvas")
+local ctx = canvas:getContext("2d")
+local w, h = canvas.width, canvas.height
+
+-- sky
+local sky = ctx:createLinearGradient(0, 0, 0, h)
+sky:addColorStop(0, "#1e1e3f")
+sky:addColorStop(1, "#ff7e5f")
+ctx.fillStyle = sky
+ctx:fillRect(0, 0, w, h)
+
+-- sun
+ctx.fillStyle = "#ffd866"
+ctx:beginPath()
+ctx:arc(w * 0.7, h * 0.55, 50, 0, 2 * math.pi)
+ctx:fill()
+
+-- hills
+ctx.fillStyle = "#272822"
+ctx:beginPath()
+ctx:moveTo(0, h)
+for x = 0, w, 8 do
+  ctx:lineTo(x, h * 0.7 - 40 * math.sin(x / 50) - 20 * math.sin(x / 17))
+end
+ctx:lineTo(w, h)
+ctx:fill()
+
+ctx.fillStyle = "#f8f8f2"
+ctx.font = "20px sans-serif"
+ctx:fillText("drawn from " .. _VERSION, 16, 32)
+print("canvas is " .. w .. " x " .. h)
+`,
+  'Animation (requestAnimationFrame)': `local window = js.global
+local canvas = window.document:getElementById("canvas")
+local ctx = canvas:getContext("2d")
+local w, h = canvas.width, canvas.height
+
+local balls = {}
+for i = 1, 25 do
+  balls[i] = {
+    x = math.random() * w, y = math.random() * h,
+    vx = (math.random() - 0.5) * 6, vy = (math.random() - 0.5) * 6,
+    r = 6 + math.random() * 14,
+    color = string.format("hsl(%d, 80%%, 60%%)", math.random(0, 360)),
+  }
+end
+
+-- a Lua function as a JavaScript callback
+local function frame(time)
+  ctx.fillStyle = "rgba(30, 30, 30, 0.25)"
+  ctx:fillRect(0, 0, w, h)
+  for _, b in ipairs(balls) do
+    b.x, b.y = b.x + b.vx, b.y + b.vy
+    if b.x < b.r or b.x > w - b.r then b.vx = -b.vx end
+    if b.y < b.r or b.y > h - b.r then b.vy = -b.vy end
+    ctx.fillStyle = b.color
+    ctx:beginPath()
+    ctx:arc(b.x, b.y, b.r, 0, 2 * math.pi)
+    ctx:fill()
+  end
+  window:requestAnimationFrame(frame)
+end
+
+window:requestAnimationFrame(frame)
+print(#balls .. " balls, one Lua call per frame")
+`,
+  'Mouse interaction': `local window = js.global
+local canvas = window.document:getElementById("canvas")
+local ctx = canvas:getContext("2d")
+local w, h = canvas.width, canvas.height
+
+local sparks = {}
+local function emit(event, count, speed)
+  local x = event.offsetX * w / canvas.clientWidth
+  local y = event.offsetY * h / canvas.clientHeight
+  for i = 1, count do
+    local angle = math.random() * 2 * math.pi
+    sparks[#sparks + 1] = {
+      x = x, y = y, life = 1, hue = (x + y) % 360,
+      vx = math.cos(angle) * speed * math.random(),
+      vy = math.sin(angle) * speed * math.random(),
+    }
+  end
+end
+
+canvas:addEventListener("mousemove", function(event) emit(event, 3, 2) end)
+canvas:addEventListener("click", function(event)
+  emit(event, 80, 8)
+  print("click at " .. event.offsetX .. ", " .. event.offsetY)
+end)
+
+local function frame()
+  ctx.fillStyle = "rgba(0, 0, 0, 0.2)"
+  ctx:fillRect(0, 0, w, h)
+  for i = #sparks, 1, -1 do
+    local s = sparks[i]
+    s.x, s.y, s.vy, s.life = s.x + s.vx, s.y + s.vy, s.vy + 0.1, s.life - 0.02
+    if s.life <= 0 then
+      table.remove(sparks, i)
+    else
+      ctx.fillStyle = string.format("hsla(%d, 90%%, 60%%, %.2f)", s.hue // 1, s.life)
+      ctx:fillRect(s.x, s.y, 3, 3)
+    end
+  end
+  window:requestAnimationFrame(frame)
+end
+
+window:requestAnimationFrame(frame)
+print("move the mouse over the canvas, click for a burst")
+`,
+  'Coroutines: sorting with js.await': `-- This code runs in a coroutine: js.await(promise) suspends it, the page
+-- stays responsive. The animation is a plain loop, no callbacks.
+local canvas = js.global.document:getElementById("canvas")
+local ctx = canvas:getContext("2d")
+local w, h = canvas.width, canvas.height
+
+local n = 48
+local values = {}
+for i = 1, n do values[i] = math.random() end
+
+local function draw(a, b)
+  ctx.fillStyle = "#1e1e1e"
+  ctx:fillRect(0, 0, w, h)
+  for i, v in ipairs(values) do
+    ctx.fillStyle = (i == a or i == b) and "#f92672" or "#66d9ef"
+    ctx:fillRect((i - 1) * w / n, h - v * h, w / n - 1, v * h)
+  end
+end
+
+local swaps = 0
+for i = n, 2, -1 do
+  for j = 1, i - 1 do
+    if values[j] > values[j + 1] then
+      values[j], values[j + 1] = values[j + 1], values[j]
+      swaps = swaps + 1
+      draw(j, j + 1)
+      js.await(js.sleep(4))
+    end
+  end
+end
+draw()
+print("bubble sort: " .. swaps .. " swaps")
+`,
+};
+
+const $ = (id) => document.getElementById(id);
+const output = $('output');
+const status = $('status');
+
+function log(text, className) {
+  const line = document.createElement('div');
+  if (className) line.className = className;
+  line.textContent = text;
+  output.append(line);
+  output.scrollTop = output.scrollHeight;
+}
+
+function showError(error) {
+  status.dataset.state = 'error';
+  $('state').textContent = 'error';
+  log(`${error?.name ?? 'Error'}: ${error?.message ?? error}`, 'error');
+  if (error?.traceback) log(error.traceback, 'traceback');
+}
+
+// ---- editor: CodeMirror 6 from a CDN; a textarea if that cannot be loaded ----
+let getCode, setCode;
+try {
+  const [{ EditorView, basicSetup }, { StreamLanguage, HighlightStyle, syntaxHighlighting }, { lua }, { tags: t }] =
+    await Promise.all([
+      import('https://esm.sh/codemirror@6.0.2'),
+      import('https://esm.sh/@codemirror/language@6'),
+      import('https://esm.sh/@codemirror/legacy-modes@6/mode/lua'),
+      import('https://esm.sh/@lezer/highlight@1'),
+    ]);
+  const theme = EditorView.theme({
+    '&': { backgroundColor: '#1e1e1e', color: '#d4d4d4', fontSize: '13px' },
+    '.cm-content': { caretColor: '#aeafad', fontFamily: 'Menlo, Consolas, monospace' },
+    '.cm-gutters': { backgroundColor: '#1e1e1e', color: '#858585', border: 'none' },
+    '.cm-activeLine, .cm-activeLineGutter': { backgroundColor: '#2a2d2e' },
+    '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection': { backgroundColor: '#264f78' },
+    '.cm-cursor': { borderLeftColor: '#aeafad' },
+  }, { dark: true });
+  const colours = HighlightStyle.define([
+    { tag: [t.keyword, t.operatorKeyword], color: '#c586c0' },
+    { tag: [t.string, t.special(t.string)], color: '#ce9178' },
+    { tag: [t.number, t.bool, t.null, t.atom], color: '#b5cea8' },
+    { tag: t.comment, color: '#6a9955' },
+    { tag: [t.variableName, t.propertyName], color: '#9cdcfe' },
+    { tag: [t.standard(t.variableName), t.function(t.variableName)], color: '#dcdcaa' },
+  ]);
+  const view = new EditorView({
+    parent: $('editor'),
+    extensions: [basicSetup, StreamLanguage.define(lua), theme, syntaxHighlighting(colours)],
+  });
+  getCode = () => view.state.doc.toString();
+  setCode = (code) => view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: code } });
+  $('editor').dataset.editor = 'codemirror';
+} catch (error) {
+  console.warn('CodeMirror could not be loaded, using a textarea', error);
+  const area = document.createElement('textarea');
+  area.spellcheck = false;
+  $('editor').replaceChildren(area);
+  getCode = () => area.value;
+  setCode = (code) => { area.value = code; };
+  $('editor').dataset.editor = 'textarea';
+}
+
+// ---- runtime ----
+let lua;
+let threads = false;
+
+async function boot() {
+  status.dataset.state = 'loading';
+  $('state').textContent = 'loading';
+  const start = performance.now();
+  const { default: createLuaJs } = await import(RUNTIME_URL);
+  threads = WANT_THREADS && globalThis.crossOriginIsolated === true;
+  lua = await createLuaJs({ threads, print: (text) => log(text), printErr: (text) => log(text, 'error') });
+  status.dataset.state = 'ready';
+  $('state').textContent = `ready (${lua.eval('_VERSION')}, started in ${Math.round(performance.now() - start)} ms)`;
+  $('mode').textContent = threads ? 'threads: yes'
+    : WANT_THREADS ? 'threads: no (this page is not cross-origin isolated)' : 'threads: no';
+  $('run').disabled = $('stop').disabled = false;
+}
+
+// Stops what the last run left behind: its Lua functions do nothing any more
+// (animation frames, timers, listeners), the canvas is a new one.
+async function reset() {
+  $('run').disabled = $('stop').disabled = true;
+  lua?.close();
+  const old = $('canvas');
+  const fresh = old.cloneNode();
+  fresh.width = old.width; // also clears it
+  old.replaceWith(fresh);
+  await boot();
+}
+
+async function run() {
+  output.replaceChildren();
+  await reset();
+  status.dataset.state = 'running';
+  $('state').textContent = 'running';
+  const current = lua;
+  try {
+    // execAsync: the code runs in a coroutine, so js.await works at top level
+    await current.execAsync(getCode(), '=editor');
+    if (current === lua && status.dataset.state === 'running') {
+      status.dataset.state = 'ready';
+      $('state').textContent = 'done (callbacks keep running until Stop)';
+    }
+  } catch (error) {
+    showError(error);
+  }
+}
+
+async function stop() {
+  await reset();
+  log('stopped', 'traceback');
+}
+
+// errors of Lua callbacks (animation frames, listeners)
+addEventListener('error', (event) => { if (lua && event.error instanceof lua.LuaError) showError(event.error); });
+addEventListener('unhandledrejection', (event) => { if (lua && event.reason instanceof lua.LuaError) showError(event.reason); });
+
+for (const name of Object.keys(EXAMPLES)) $('examples').add(new Option(name));
+$('examples').addEventListener('change', () => setCode(EXAMPLES[$('examples').value]));
+$('run').addEventListener('click', run);
+$('stop').addEventListener('click', stop);
+addEventListener('keydown', (event) => {
+  if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+    event.preventDefault();
+    run();
+  }
+}, true);
+
+setCode(EXAMPLES[$('examples').value]);
+window.demo = { getCode, setCode, run, stop }; // for the tests
+try {
+  await boot();
+} catch (error) {
+  showError(error);
+}
+</script>
+</body>
+</html>
