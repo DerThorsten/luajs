@@ -45,6 +45,8 @@
 <header>
   <h1>luajs</h1>
   <select id="examples" title="Examples"></select>
+  <input id="packages" placeholder="conda packages" title="Conda packages, installed before the code runs (lua.install)" spellcheck="false"
+         style="background: #3c3c3c; color: #ccc; border: 1px solid #555; padding: 4px 8px; font: inherit; width: 14em">
   <button id="run" class="primary" title="Ctrl/Cmd+Enter" disabled>Run</button>
   <button id="stop" disabled>Stop / Reset</button>
 </header>
@@ -207,7 +209,35 @@ end
 draw()
 print("bubble sort: " .. swaps .. " swaps")
 `,
+  'Packages: a module from a conda package': `-- The packages in the field next to Run are installed before this code runs:
+-- mambajs solves them, downloads them and unpacks them into the file system.
+-- lua-greeting is a Lua module (share/lua/5.5/greeting.lua); it needs
+-- lua-cmod, a C module (lib/lua/5.5/cmod.so, a wasm side module).
+-- (Both are test packages of this page: the conda channels have no Lua
+-- modules yet.)
+local greeting = require "greeting"
+local cmod = require "cmod"
+
+local canvas = js.global.document:getElementById("canvas")
+local ctx = canvas:getContext("2d")
+ctx.fillStyle = "#272822"
+ctx:fillRect(0, 0, canvas.width, canvas.height)
+ctx.fillStyle = "#a6e22e"
+ctx.font = "28px sans-serif"
+ctx:fillText(greeting.greet("conda"), 24, 60)
+ctx.fillStyle = "#66d9ef"
+for i = 1, 12 do
+  -- the bar heights are added up in C
+  ctx:fillRect(24 + (i - 1) * 36, 340 - cmod.add(i * 10, i * i), 28, cmod.add(i * 10, i * i))
+end
+print(greeting.greet("conda") .. ", 2 + 3 = " .. cmod.add(2, 3) .. " (added in C)")
+`,
 };
+// the packages of an example (the field shows them)
+const PACKAGES = { 'Packages: a module from a conda package': 'lua-greeting' };
+// where packages come from: the test channel of this page first
+const CHANNELS = [new URL('../channel', location.href).href, 'https://prefix.dev/emscripten-forge/7x-experimental',
+  'https://prefix.dev/conda-forge'];
 
 const $ = (id) => document.getElementById(id);
 const output = $('output');
@@ -308,6 +338,9 @@ async function run() {
   $('state').textContent = 'running';
   const current = lua;
   try {
+    // (every run has a new runtime, so they are installed for every run)
+    const specs = $('packages').value.split(/[\s,]+/).filter(Boolean);
+    if (specs.length) await current.install(specs, { channels: CHANNELS, log: (line) => log(line, 'traceback') });
     // execAsync: the code runs in a coroutine, so js.await works at top level
     await current.execAsync(getCode(), '=editor');
     if (current === lua && status.dataset.state === 'running') {
@@ -329,7 +362,10 @@ addEventListener('error', (event) => { if (lua && event.error instanceof lua.Lua
 addEventListener('unhandledrejection', (event) => { if (lua && event.reason instanceof lua.LuaError) showError(event.reason); });
 
 for (const name of Object.keys(EXAMPLES)) $('examples').add(new Option(name));
-$('examples').addEventListener('change', () => setCode(EXAMPLES[$('examples').value]));
+$('examples').addEventListener('change', () => {
+  setCode(EXAMPLES[$('examples').value]);
+  $('packages').value = PACKAGES[$('examples').value] ?? '';
+});
 $('run').addEventListener('click', run);
 $('stop').addEventListener('click', stop);
 addEventListener('keydown', (event) => {

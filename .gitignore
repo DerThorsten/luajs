@@ -1,5 +1,6 @@
 .pixi/
 dist/
+channel/
 tests/build/
 output/
 node_modules/

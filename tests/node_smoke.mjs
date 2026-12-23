@@ -1,7 +1,20 @@
 // Smoke test in node, both flavors: node tests/node_smoke.mjs
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import createLuaJs from '../dist/index.js';
+import { CHANNELS } from '../dist/install.js';
+
+// channel/ over http (mambajs fetches)
+const server = createServer((request, response) => {
+  try {
+    response.end(readFileSync(new URL(`../channel${request.url}`, import.meta.url)));
+  } catch {
+    response.writeHead(404).end();
+  }
+}).listen(0, '127.0.0.1');
+await new Promise((resolve) => server.once('listening', resolve));
+const channel = `http://127.0.0.1:${server.address().port}`;
 
 for (const threads of [false, true]) {
   const label = threads ? 'threads' : 'nothreads';
@@ -34,6 +47,16 @@ for (const threads of [false, true]) {
   if (threads) {
     assert.equal(lua.eval('require("js")._thread_test(21)'), 42);
   }
+
+  // lua.install: the test packages of channel/ (a Lua module that needs a C
+  // module), what they need from prefix.dev
+  const fresh = await createLuaJs({ threads });
+  const added = await fresh.install(['lua-greeting'], { channels: [channel, ...CHANNELS], log: console.log });
+  assert.equal(added.find((p) => p.name === 'lua-cmod').build, threads ? 'pthreads_0' : 'nothreads_0');
+  assert.equal(fresh.eval('require("greeting").greet("node")'), 'hello node');
+  assert.equal(fresh.eval('require("greeting").add(2, 3)'), 5);
+  fresh.close();
   lua.close();
   console.log(`node smoke test (${label}): ok`);
 }
+process.exit(0); // (the server, mambajs's workers)

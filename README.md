@@ -44,6 +44,7 @@ with threads (`dist/luajs.mt.js`).
 | `lua.LuaError` | a Lua error: `message`, `traceback`; `value` if the error is not a string |
 | `lua.close()` | Lua functions called from JavaScript do nothing from now on (timers, listeners of this runtime fall silent); thread workers are stopped |
 | `lua.FS` | emscripten's file system (`/share/lua/5.5/?.lua`, `/lib/lua/5.5/?.so` are on the path) |
+| `await lua.install(specs, {channels, log})` | installs conda packages into the running Lua (see "Packages at run time"); `lua.installed`: what was installed |
 | `lua.threads`, `lua.isLua(value)` | the flavor; whether a value is a Lua function / `LuaRef` |
 
 ## Lua API: the module `js` (a global)
@@ -102,6 +103,40 @@ line).
 `package.cpath` (`/lib/lua/5.5/?.so`); `tests/cmod.c` is one. They are loaded
 synchronously, which browsers allow on the main thread only for small files.
 
+## Packages at run time
+
+```js
+await lua.install(['lua-greeting'], { channels, log: console.log });
+lua.eval('require("greeting").greet("lua")');
+```
+
+`lua.install` gives the work to [mambajs](https://github.com/emscripten-forge/mambajs)
+(0.26.0, bundled into `dist/mambajs.js` + `dist/unpack.wasm` by `pixi run
+mambajs` and loaded on the first call): it solves the specs against the
+channels (default: `emscripten-forge/7x-experimental` and `conda-forge`),
+downloads the packages and unpacks them into the file system, whose root is the
+conda prefix: `share/lua/5.5/*.lua` and `lib/lua/5.5/*.so` of a package are
+where `require` looks. `src/install.js` (the same file in rjs and cppjs) adds
+what mambajs does not do: `emscripten-abi` is pinned to the flavor of the
+runtime (a runtime with threads gets packages built with threads), and the
+shared libraries of the new packages are loaded right away, asynchronously,
+so `require` of a large C module also works on a browser's main thread.
+
+It returns the packages it installed (`[{name, version, build, size,
+seconds}]`) and rejects with the solver's message if the specs cannot be
+solved.
+
+**The conda channels have no Lua modules for emscripten yet** (emscripten-forge
+has `lua-static` only, and there is no `lua` package that the Lua packages of
+conda-forge could depend on). So the tests and the demo (the example
+"Packages: a module from a conda package") install two test packages that
+`pixi run build` writes into `channel/` (`tests/make_channel.py`): the noarch
+`lua-greeting` (a Lua module) which depends on `lua-cmod` (the C module of
+`tests/cmod.c`, one build per flavor, depending on `emscripten-abi` as
+emscripten-forge packages do); `emscripten-abi` itself comes from the real
+channel. Real packages would need recipes that install into `share/lua/5.5`
+and `lib/lua/5.5` and are built as side modules against `lua-static`'s headers.
+
 ## Build, test, demo
 
 ```sh
@@ -116,7 +151,7 @@ pixi run recipe     # the conda packages of recipe/ (both flavors, wasm32) into 
 at its top says where the runtime comes from. `tests/test.html?topic=...` are
 the test pages (`tests/topics/`). `recipe/` is a draft conda recipe for the
 emscripten-forge recipes repo. The workflow `.github/workflows/pages.yaml`
-builds, runs the tests and publishes `demo/` + `dist/` to GitHub Pages on
+builds, runs the tests and publishes `demo/` + `dist/` + `channel/` to GitHub Pages on
 every push to main.
 
 ## Not there yet
@@ -130,8 +165,8 @@ every push to main.
 - Only the first result of a Lua function reaches JavaScript; Lua integers
   beyond 2^53 lose precision; strings must be UTF-8 (no binary data).
 - No second Lua state on a worker thread; no JSPI (await is coroutines only).
-- No loading of Lua packages from the channel in the page (mambajs); wasm64
-  is not built or tested here (the recipe would build it).
+- No Lua modules on the conda channels yet (`lua.install` is tested with test
+  packages); wasm64 is not built or tested here (the recipe would build it).
 
 ## License
 

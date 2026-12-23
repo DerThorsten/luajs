@@ -34,10 +34,11 @@ em++ src/luajs.cpp -o "$OUT/$NAME.js" -std=c++20 -O2 \
     -sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORT_NAME=createLuaJs \
     -sENVIRONMENT=web,worker,node \
     -sALLOW_MEMORY_GROWTH=1 \
-    -sFORCE_FILESYSTEM=1 -sEXPORTED_RUNTIME_METHODS=FS \
+    -sFORCE_FILESYSTEM=1 \
+    -sEXPORTED_RUNTIME_METHODS=FS,LDSO,promiseMap,stringToNewUTF8,wasmExports,addRunDependency,removeRunDependency \
     $FLAGS
 
-cp src/index.js "$OUT/index.js"
+cp src/index.js src/install.js "$OUT/"
 
 # a tiny Lua C module as a side module, for the tests
 if [ -n "${LUAJS_TEST_MODULE:-}" ]; then

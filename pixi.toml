@@ -13,6 +13,7 @@ platforms = ["osx-arm64", "linux-64"]
 [feature.dev.dependencies]
 emscripten_emscripten-wasm32 = "7.0.5.*"
 nodejs = "*"
+esbuild = "*"
 python = "3.13.*"
 playwright = "*"
 playwright-python = "*"
@@ -60,9 +61,19 @@ depends-on = ["hosts"]
 env = { LUAJS_TEST_MODULE = "tests/build/cmod.mt.so" }
 cmd = "bash build.sh $PIXI_PROJECT_ROOT/.pixi/envs/host-mt dist"
 
+# What `lua.install` loads when it is first called: mambajs from npm in one
+# file, with the wasm of its archive reader next to it.
+[tasks.mambajs]
+description = "Bundle mambajs: dist/mambajs.js + dist/unpack.wasm"
+cmd = '''npm install --no-save --no-package-lock --no-audit --no-fund @emscripten-forge/mambajs@0.26.0 @emscripten-forge/untarjs@6.0.0 && esbuild src/mambajs.js --bundle --format=esm --loader:.wasm=file --asset-names=[name] --external:fs --external:path --external:crypto '--define:__dirname=""' --log-level=warning --outfile=dist/mambajs.js'''
+
+# The conda channels have no Lua modules yet: `build` also makes two test
+# packages for the tests of lua.install and for the demo, as a channel in
+# channel/ (tests/make_channel.py).
 [tasks.build]
-description = "Build dist/ (both flavors)"
-depends-on = [{ task = "build-nothreads" }, { task = "build-threads", environment = "mt" }]
+description = "Build dist/ (both flavors) and the test channel"
+depends-on = [{ task = "build-nothreads" }, { task = "build-threads", environment = "mt" }, { task = "mambajs" }]
+cmd = "python tests/make_channel.py channel"
 
 [tasks.test-node]
 description = "Smoke test in node (both flavors)"

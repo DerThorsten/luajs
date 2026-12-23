@@ -31,6 +31,8 @@ tests:
 - package_contents:
     files:
     - lib_js/luajs/index.js
+    # (lua.install also needs mambajs.js + unpack.wasm next to it; they are from npm, not in this package)
+    - lib_js/luajs/install.js
     - lib_js/luajs/luajs*.js
     - lib_js/luajs/luajs*.wasm
 - script: generic-testing

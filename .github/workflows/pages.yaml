@@ -25,10 +25,11 @@ jobs:
       - run: pixi run playwright install --with-deps chromium
       - run: pixi run test
       - run: pixi run npm-pack
-      # the site: the demo in demo/ (it loads ../dist/), a redirect at the root
+      # the site: the demo in demo/ (it loads ../dist/ and installs the test
+      # packages of ../channel/), a redirect at the root
       - run: |
           mkdir -p site
-          cp -r demo dist site/
+          cp -r demo dist channel site/
           echo '<!doctype html><meta http-equiv="refresh" content="0; url=demo/"><a href="demo/">luajs demo</a>' > site/index.html
       - uses: actions/upload-pages-artifact@v3
         with:

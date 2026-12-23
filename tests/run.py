@@ -11,7 +11,7 @@ from playwright.sync_api import sync_playwright
 
 from serve import server
 
-TOPICS = ["values", "callbacks", "errors", "garbage", "async", "modules", "threads"]
+TOPICS = ["values", "callbacks", "errors", "garbage", "async", "modules", "threads", "install"]
 failures = []
 count = 0
 
@@ -151,8 +151,27 @@ def run_demo(page, url, label, threads=False):
         page.wait_for_selector("#status[data-state=error]")
         assert "LuaError: editor:1: in a callback" in output(), output()
 
+    def packages():
+        # lua.install: a Lua module and the C module it needs, from the page's test channel
+        page.select_option("#examples", index=4)
+        assert page.input_value("#packages") == "lua-greeting"
+        page.click("#run")
+        page.wait_for_function("document.getElementById('output').innerText.includes('added in C')", timeout=120000)
+        text = output()
+        assert "packages to install" in text and "1 shared libraries loaded" in text, text
+        assert f"lua-cmod 1.0 {'pthreads' if threads else 'nothreads'}_0" in text, text
+        assert "hello conda, 2 + 3 = 5 (added in C)" in text, text
+        assert pixels()[1] > 100000, pixels()
+        print("     " + " | ".join(line for line in text.splitlines() if "solved" in line or "done in" in line), flush=True)
+        # a package that does not exist is an error on the page
+        page.fill("#packages", "lua-this-does-not-exist")
+        page.click("#run")
+        page.wait_for_selector("#status[data-state=error]", timeout=120000)
+        assert "No candidates were found" in output(), output()
+        page.fill("#packages", "")
+
     for test in (loads, editor, code_from_the_editor, static_example, animation, stop, mouse, await_example, error,
-                 callback_error):
+                 callback_error, packages):
         check(f"[{label}] {test.__name__.replace('_', ' ')}", test)
     expected = [e for e in errors if "in a callback" not in e]
     report(f"[{label}] no unexpected page errors", not expected, "\n".join(expected))
