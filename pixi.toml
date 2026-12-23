@@ -1,0 +1,88 @@
+# pixi run build     # dist/: luajs.{js,wasm}, luajs.mt.{js,wasm} (threads), index.js
+# pixi run test      # node smoke test + the test pages and the demo in headless chromium
+# pixi run serve     # http://127.0.0.1:8123/demo/index.html
+[workspace]
+name = "luajs"
+channels = ["https://prefix.dev/emscripten-forge/7x-experimental", "conda-forge"]
+platforms = ["osx-arm64", "linux-64", "emscripten-wasm32"]
+
+# the native tools
+[feature.dev]
+platforms = ["osx-arm64", "linux-64"]
+
+[feature.dev.dependencies]
+emscripten_emscripten-wasm32 = "7.0.5.*"
+nodejs = "*"
+python = "3.13.*"
+playwright = "*"
+playwright-python = "*"
+
+# the threads flavor of the compiler: the same emscripten, plus -pthread
+[feature.mt]
+platforms = ["osx-arm64", "linux-64"]
+
+[feature.mt.dependencies]
+emscripten-mt_emscripten-wasm32 = "7.0.5.*"
+
+# what the runtime is linked against, per ABI flavor
+[feature.host]
+platforms = ["emscripten-wasm32"]
+
+[feature.host.dependencies]
+lua-static = "*"
+emscripten-abi = { version = "7.0.5.*", build = "nothreads_*" }
+
+[feature.host-mt]
+platforms = ["emscripten-wasm32"]
+
+[feature.host-mt.dependencies]
+lua-static = "*"
+emscripten-abi = { version = "7.0.5.*", build = "pthreads_*" }
+
+[environments]
+default = ["dev"]
+mt = ["dev", "mt"]
+host = { features = ["host"], no-default-feature = true }
+host-mt = { features = ["host-mt"], no-default-feature = true }
+
+[tasks.hosts]
+description = "Install the emscripten environments (lua-static, both flavors)"
+cmd = "pixi install -e host --platform emscripten-wasm32 && pixi install -e host-mt --platform emscripten-wasm32"
+
+[tasks.build-nothreads]
+depends-on = ["hosts"]
+env = { LUAJS_TEST_MODULE = "tests/build/cmod.so" }
+cmd = "bash build.sh $PIXI_PROJECT_ROOT/.pixi/envs/host dist"
+
+[tasks.build-threads]
+depends-on = ["hosts"]
+env = { LUAJS_TEST_MODULE = "tests/build/cmod.mt.so" }
+cmd = "bash build.sh $PIXI_PROJECT_ROOT/.pixi/envs/host-mt dist"
+
+[tasks.build]
+description = "Build dist/ (both flavors)"
+depends-on = [{ task = "build-nothreads" }, { task = "build-threads", environment = "mt" }]
+
+[tasks.test-node]
+description = "Smoke test in node (both flavors)"
+cmd = "node tests/node_smoke.mjs"
+
+[tasks.browsers]
+cmd = "playwright install chromium"
+
+[tasks.test-browser]
+description = "The test pages (both flavors) + the demo in headless chromium"
+depends-on = ["browsers"]
+cmd = "python tests/run.py"
+
+[tasks.test]
+description = "All tests (needs pixi run build)"
+depends-on = ["test-node", "test-browser"]
+
+[tasks.serve]
+description = "Serve the repository with COOP / COEP headers: http://127.0.0.1:8123/demo/index.html"
+cmd = "python tests/serve.py 8123"
+
+[tasks.npm-pack]
+description = "What the npm package would contain (nothing is published)"
+cmd = "npm pack --dry-run"
