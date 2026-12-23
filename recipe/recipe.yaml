@@ -50,7 +50,8 @@ tests:
 about:
   summary: Lua in the browser with a two-way Lua <-> JavaScript bridge
   homepage: https://github.com/DerThorsten/luajs
-  # license: to be decided (the repository has no license file yet)
+  license: MIT
+  license_file: LICENSE
 
 extra:
   recipe-maintainers:

@@ -1,6 +1,7 @@
 {
   "name": "@derthorsten/luajs",
   "version": "0.1.0",
+  "license": "MIT",
   "description": "Lua in the browser with a two-way Lua <-> JavaScript bridge (emscripten-forge)",
   "type": "module",
   "main": "dist/index.js",
