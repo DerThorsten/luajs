@@ -3,6 +3,7 @@
 python tests/serve.py [port]   ->  http://127.0.0.1:8123/demo/index.html
 """
 import functools
+import gzip
 import http.server
 import sys
 from pathlib import Path
@@ -19,6 +20,19 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.send_header("Cross-Origin-Embedder-Policy", "require-corp")
         self.send_header("Cache-Control", "no-store")
         super().end_headers()
+
+    def do_GET(self):
+        # The repodata of the test channel is compressed, as GitHub Pages
+        # serves it: the solver of mambajs fails on that (see src/install.js).
+        if not (self.path.startswith("/channel/") and self.path.endswith(".json")):
+            return super().do_GET()
+        data = gzip.compress((ROOT / self.path[1:]).read_bytes())
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Encoding", "gzip")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
 
     def log_message(self, *args):
         pass
