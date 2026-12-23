@@ -122,7 +122,7 @@ every push to main.
 ## Not there yet
 
 - Not on npm and not on the channel (the `package.json` and `recipe/` are
-  ready for it); no license file yet.
+  ready for it).
 - A Lua function passed to JavaScript twice is two JavaScript functions, so
   `removeEventListener` cannot find it.
 - A Lua function that JavaScript holds and that holds that JavaScript object
@@ -132,3 +132,7 @@ every push to main.
 - No second Lua state on a worker thread; no JSPI (await is coroutines only).
 - No loading of Lua packages from the channel in the page (mambajs); wasm64
   is not built or tested here (the recipe would build it).
+
+## License
+
+MIT, see `LICENSE`.
