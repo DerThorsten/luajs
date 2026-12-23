@@ -8,6 +8,8 @@ HTML page without Jupyter.
 **Live demo: <https://derthorsten.github.io/luajs/>** (a Lua editor next to a
 canvas).
 
+[![the demo](demo/screenshot.png)](https://derthorsten.github.io/luajs/)
+
 ```html
 <canvas id="canvas" width="300" height="200"></canvas>
 <script type="module">
@@ -91,7 +93,8 @@ starts `pthreadPoolSize` workers with the runtime; a thread beyond that fails
 to start instead of hanging. The page must be cross-origin isolated
 (`Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Embedder-Policy:
 require-corp`); `pixi run serve` sends these headers, GitHub Pages cannot, so
-the live demo runs the plain build.
+the live demo runs the plain build (`?threads=1` there says so in the status
+line).
 
 ### C modules
 
@@ -106,12 +109,15 @@ pixi run build      # dist/: luajs.{js,wasm}, luajs.mt.{js,wasm}, index.js
 pixi run test       # node smoke test, test pages (both flavors) and the demo in headless chromium
 pixi run serve      # http://127.0.0.1:8123/demo/index.html   (?threads=1: the threads build)
 pixi run npm-pack   # what the npm package would contain
+pixi run recipe     # the conda packages of recipe/ (both flavors, wasm32) into output/, with their tests
 ```
 
 `demo/index.html` is one file without a build step; the constant `RUNTIME_URL`
 at its top says where the runtime comes from. `tests/test.html?topic=...` are
 the test pages (`tests/topics/`). `recipe/` is a draft conda recipe for the
-emscripten-forge recipes repo.
+emscripten-forge recipes repo. The workflow `.github/workflows/pages.yaml`
+builds, runs the tests and publishes `demo/` + `dist/` to GitHub Pages on
+every push to main.
 
 ## Not there yet
 
@@ -124,5 +130,5 @@ emscripten-forge recipes repo.
 - Only the first result of a Lua function reaches JavaScript; Lua integers
   beyond 2^53 lose precision; strings must be UTF-8 (no binary data).
 - No second Lua state on a worker thread; no JSPI (await is coroutines only).
-- No loading of Lua packages from the channel in the page (mambajs), wasm64
-  is untested.
+- No loading of Lua packages from the channel in the page (mambajs); wasm64
+  is not built or tested here (the recipe would build it).

@@ -16,6 +16,7 @@ nodejs = "*"
 python = "3.13.*"
 playwright = "*"
 playwright-python = "*"
+rattler-build = "*"
 
 # the threads flavor of the compiler: the same emscripten, plus -pthread
 [feature.mt]
@@ -82,6 +83,10 @@ depends-on = ["test-node", "test-browser"]
 [tasks.serve]
 description = "Serve the repository with COOP / COEP headers: http://127.0.0.1:8123/demo/index.html"
 cmd = "python tests/serve.py 8123"
+
+[tasks.recipe]
+description = "Build and test the conda packages of recipe/ (both flavors, wasm32) into output/"
+cmd = "rattler-build build --recipe recipe --target-platform emscripten-wasm32 -m recipe/variant.yaml -c https://prefix.dev/emscripten-forge/7x-experimental -c conda-forge --output-dir output"
 
 [tasks.npm-pack]
 description = "What the npm package would contain (nothing is published)"

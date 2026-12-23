@@ -1,0 +1,57 @@
+# Draft for emscripten-forge-recipes-v2 (recipes/recipes_wasm/luajs). Not in
+# the recipes repo and not on the channel yet.
+#
+# One build per ABI flavor, as for every recipe there: the compiler package
+# decides (emscripten: lib_js/luajs/luajs.{js,wasm}; emscripten-mt:
+# luajs.mt.{js,wasm}, see build.sh), and per architecture.
+context:
+  version: 0.1.0
+
+package:
+  name: luajs
+  version: ${{ version }}
+
+source:
+  # for a release: url of the tag's tarball + sha256
+  path: ..
+  use_gitignore: true
+
+build:
+  number: 0
+  script:
+  - bash build.sh $PREFIX $PREFIX/lib_js/luajs
+
+requirements:
+  build:
+  - ${{ compiler("cxx") }}
+  host:
+  - lua-static
+
+tests:
+- package_contents:
+    files:
+    - lib_js/luajs/index.js
+    - lib_js/luajs/luajs*.js
+    - lib_js/luajs/luajs*.wasm
+- script: generic-testing
+  requirements:
+    build:
+    - generic-testing
+# both directions of the bridge, in node
+- script:
+  - node recipe_test.mjs $PREFIX/lib_js/luajs
+  files:
+    recipe:
+    - recipe_test.mjs
+  requirements:
+    build:
+    - nodejs
+
+about:
+  summary: Lua in the browser with a two-way Lua <-> JavaScript bridge
+  homepage: https://github.com/DerThorsten/luajs
+  # license: to be decided (the repository has no license file yet)
+
+extra:
+  recipe-maintainers:
+  - DerThorsten
